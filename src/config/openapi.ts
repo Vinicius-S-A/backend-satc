@@ -51,8 +51,25 @@ export const openApiSpec = {
   paths: {
     ...rotas("pacientes", "um paciente", "Paciente", "Dados inválidos ou CPF já cadastrado"),
     ...rotas("profissionais", "um profissional", "Profissional", "Dados inválidos"),
+    "/profissionais/{id}/disponibilidade": {
+      get: {
+        summary: "Disponibilidade do profissional em uma data (expediente e consultas + feriado nacional da BrasilAPI)",
+        description:
+          "Combina dado próprio (dia de atendimento, expediente e consultas agendadas) com dado externo (feriado nacional, via BrasilAPI). " +
+          "Se a BrasilAPI estiver fora do ar, responde 200 com verificacaoFeriado = indisponivel e um aviso, sem derrubar a rota.",
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
+          { name: "data", in: "query", required: true, schema: { type: "string", example: "2026-11-02" }, description: "AAAA-MM-DD" }
+        ],
+        responses: {
+          "200": { description: "OK", content: json(ref("DisponibilidadeResponseDTO")) },
+          "400": erro("Id ou data inválidos"),
+          "404": erro("Profissional não encontrado")
+        }
+      }
+    },
     ...rotas("secretarias", "uma secretária", "Secretaria", "Dados inválidos, CPF ou login já cadastrado"),
-    ...rotas("consultas", "uma consulta", "Consulta", "Dados inválidos ou regra R1, R2 ou R3 violada")
+    ...rotas("consultas", "uma consulta", "Consulta", "Dados inválidos ou regra R1, R2, R3 ou R6 violada")
   },
   components: {
     schemas: {
@@ -107,13 +124,29 @@ export const openApiSpec = {
         type: "object",
         properties: { id: { type: "integer" }, nome: str(100), cpf: str(14), telefone: str(20, undefined, true), email: str(100, undefined, true), login: str(50) }
       },
+      DisponibilidadeResponseDTO: {
+        type: "object",
+        properties: {
+          profissionalId: { type: "integer" },
+          profissional: { type: "string" },
+          data: { type: "string", example: "2026-11-02" },
+          diaDaSemana: { type: "string", example: "segunda" },
+          atende: { type: "boolean", description: "Dado próprio: o dia da semana está nos diasAtendimento" },
+          expediente: { type: "object", properties: { horaInicio: { type: "string", example: "08:00" }, horaFim: { type: "string", example: "18:00" } } },
+          horariosOcupados: { type: "array", items: { type: "object", properties: { inicio: { type: "string", example: "14:30" }, fim: { type: "string", example: "15:00" } } } },
+          feriado: { type: "object", nullable: true, description: "Dado externo (BrasilAPI)", properties: { nome: { type: "string", example: "Finados" } } },
+          verificacaoFeriado: { type: "string", enum: ["confirmada", "indisponivel"] },
+          disponivel: { type: "boolean", description: "atende e não é feriado nacional" },
+          aviso: { type: "string" }
+        }
+      },
       ConsultaRequestDTO: {
         type: "object",
         required: ["pacienteId", "profissionalId", "dataHora", "duracaoMinutos"],
         properties: {
           pacienteId: { type: "integer", example: 1 },
           profissionalId: { type: "integer", example: 1 },
-          dataHora: { type: "string", example: "2026-11-02T14:30:00" },
+          dataHora: { type: "string", example: "2026-11-03T14:30:00" },
           duracaoMinutos: { type: "integer", minimum: 5, maximum: 480, example: 30 }
         }
       },

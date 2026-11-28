@@ -2,7 +2,8 @@
 // RESPONSABILIDADE: agendamento de consultas; coordena Mapper e Repositories.
 // REGRAS: R1 (profissional não pode ter duas consultas no mesmo horário),
 //         R2 (a consulta deve respeitar a duração e a disponibilidade do profissional) e
-//         R3 (paciente não pode agendar duas consultas no mesmo horário).
+//         R3 (paciente não pode agendar duas consultas no mesmo horário) e
+//         R6 (não há atendimento em feriado nacional, consultado na BrasilAPI; se ela estiver fora do ar, a consulta é aceita).
 // ROTAS ATENDIDAS: as de /consultas em docs/contrato-da-api.md.
 // SITUAÇÃO: implementada.
 import { ConsultaRequestDTO } from "../dto/ConsultaRequestDTO";
@@ -12,10 +13,12 @@ import { Profissional } from "../model/Profissional";
 import { ConsultaRepository } from "../repository/ConsultaRepository";
 import { PacienteRepository } from "../repository/PacienteRepository";
 import { ProfissionalRepository } from "../repository/ProfissionalRepository";
+import { paraDataBr, paraDataIso } from "./datas";
 import { ConsultaNaoEncontradaException } from "./exceptions/ConsultaNaoEncontradaException";
 import { PacienteNaoEncontradoException } from "./exceptions/PacienteNaoEncontradoException";
 import { ProfissionalNaoEncontradoException } from "./exceptions/ProfissionalNaoEncontradoException";
 import { RegraDeNegocioException } from "./exceptions/RegraDeNegocioException";
+import { FeriadoService } from "./FeriadoService";
 
 const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
@@ -24,7 +27,8 @@ export class ConsultaService {
     private readonly repository: ConsultaRepository,
     private readonly mapper: ConsultaMapper,
     private readonly pacienteRepository: PacienteRepository,
-    private readonly profissionalRepository: ProfissionalRepository
+    private readonly profissionalRepository: ProfissionalRepository,
+    private readonly feriadoService: FeriadoService
   ) {}
 
   async criar(dto: ConsultaRequestDTO): Promise<ConsultaResponseDTO> {
@@ -47,6 +51,15 @@ export class ConsultaService {
     // R3: o paciente não pode agendar duas consultas no mesmo horário
     if (await this.repository.existsConflitoDoPaciente(paciente.id, inicio, fim)) {
       throw new RegraDeNegocioException("R3: o paciente já tem uma consulta agendada que coincide com este horário");
+    }
+
+    // R6: sem atendimento em feriado nacional. É a última verificação porque é a única que depende de serviço
+    // externo: só chega aqui quem já passou nas regras locais. Se a BrasilAPI falhar, o FeriadoService devolve
+    // `indisponivel` (sem feriado) e a consulta segue, em vez de derrubar o agendamento.
+    const dataConsulta = paraDataIso(inicio);
+    const { feriado } = await this.feriadoService.verificar(dataConsulta);
+    if (feriado) {
+      throw new RegraDeNegocioException(`R6: não há atendimento em feriado nacional (${feriado.nome}, ${paraDataBr(dataConsulta)})`);
     }
 
     const salva = await this.repository.save(this.mapper.toEntity(dto, paciente, profissional));

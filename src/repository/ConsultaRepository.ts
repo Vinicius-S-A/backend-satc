@@ -1,8 +1,9 @@
 // CAMADA: Repository
-// RESPONSABILIDADE: ler e gravar consultas no banco e responder se há consulta agendada
-//                   sobrepondo um intervalo. Só consulta; quem decide o que fazer é o Service.
+// RESPONSABILIDADE: ler e gravar consultas no banco, responder se há consulta agendada sobrepondo um
+//                   intervalo e listar as consultas de um profissional num período. Só consulta; quem decide
+//                   o que fazer é o Service.
 // REGRAS: nenhuma.
-// ROTAS ATENDIDAS: usado pelo ConsultaService.
+// ROTAS ATENDIDAS: usado pelo ConsultaService e pelo ProfissionalService (disponibilidade).
 // SITUAÇÃO: implementado.
 import { DataSource, Repository } from "typeorm";
 import { Consulta } from "../model/Consulta";
@@ -22,6 +23,18 @@ export class ConsultaRepository {
   }
   findById(id: number): Promise<Consulta | null> {
     return this.repo.findOne({ where: { id }, relations: { paciente: true, profissional: true } });
+  }
+
+  // Consultas agendadas do profissional em [inicio, fim), da mais cedo para a mais tarde.
+  findAgendadasDoProfissionalNoPeriodo(profissionalId: number, inicio: Date, fim: Date): Promise<Consulta[]> {
+    return this.repo
+      .createQueryBuilder("c")
+      .where(`"c"."profissional_id" = :profissionalId`, { profissionalId })
+      .andWhere(`"c"."status" = 'agendada'`)
+      .andWhere(`"c"."data_hora" >= :inicio`, { inicio })
+      .andWhere(`"c"."data_hora" < :fim`, { fim })
+      .orderBy(`"c"."data_hora"`, "ASC")
+      .getMany();
   }
 
   existsConflitoDoProfissional(profissionalId: number, inicio: Date, fim: Date): Promise<boolean> {
